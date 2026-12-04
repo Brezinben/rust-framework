@@ -1,0 +1,65 @@
+name: Mutants
+
+on:
+  push:
+    branches: [env-encrypt-mutants]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  core:
+    name: Mutants (core)
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: Run mutants
+        run: |
+          cargo mutants --no-shuffle --timeout 300 -p laravel-rust-core \
+            -f crates/core/src/config/dotenv.rs \
+            -f crates/core/src/crypt/mod.rs \
+            -f crates/core/src/config/app.rs \
+            -F 'entries|starts_multiline|unescaped_quotes|appears_encrypted|Debug for App' \
+            --cargo-arg=--lib -o out -- config:: crypt::
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutants-core
+          path: out/mutants.out
+
+  environment:
+    name: Mutants (environment ${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: Run mutants
+        run: |
+          cargo mutants --no-shuffle --timeout 300 -p laravel-rust \
+            -f src/foundation/environment.rs \
+            --shard ${{ matrix.shard }}/4 \
+            --cargo-arg=--all-features --cargo-arg=--test=core \
+            -o out -- env_encryption
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutants-environment-${{ matrix.shard }}
+          path: out/mutants.out
