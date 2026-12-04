@@ -1,9 +1,12 @@
 name: Mutants
 
 on:
-  push:
-    branches: [env-encrypt-mutants]
   workflow_dispatch:
+    inputs:
+      job:
+        type: choice
+        options: [all, core, environment]
+        default: all
 
 permissions:
   contents: read
@@ -15,6 +18,7 @@ env:
 jobs:
   core:
     name: Mutants (core)
+    if: inputs.job != 'environment'
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
@@ -30,7 +34,7 @@ jobs:
             -f crates/core/src/crypt/mod.rs \
             -f crates/core/src/config/app.rs \
             -F 'entries|starts_multiline|unescaped_quotes|appears_encrypted|Debug for App' \
-            --cargo-arg=--lib -o out -- config:: crypt::
+            --cargo-arg=--lib -o out -- -- config:: crypt::
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -39,6 +43,7 @@ jobs:
 
   environment:
     name: Mutants (environment ${{ matrix.shard }}/4)
+    if: inputs.job != 'core'
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
