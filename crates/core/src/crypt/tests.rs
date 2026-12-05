@@ -169,6 +169,9 @@ fn invalid_previous_keys_are_named_without_blaming_the_current_key(#[case] previ
 #[case::aes_128_cbc(LARAVEL_AES_128_CBC)]
 #[case::aes_256_gcm_with_an_empty_mac(LARAVEL_AES_256_GCM)]
 #[case::aes_128_gcm_with_an_empty_mac(LARAVEL_AES_128_GCM)]
+#[case::with_a_final_newline(&format!("{LARAVEL_AES_256_CBC}\n"))]
+#[case::with_a_final_crlf(&format!("{LARAVEL_AES_256_CBC}\r\n"))]
+#[case::with_surrounding_spaces(&format!("  {LARAVEL_AES_256_CBC}\t"))]
 fn payloads_appear_encrypted(#[case] payload: &str) {
     assert!(appears_encrypted(payload));
 }
