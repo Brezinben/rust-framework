@@ -33,7 +33,7 @@ jobs:
             -f crates/core/src/config/dotenv.rs \
             -f crates/core/src/crypt/mod.rs \
             -f crates/core/src/config/app.rs \
-            -F 'entries|starts_multiline|unescaped_quotes|appears_encrypted|Debug for App' \
+            -F 'entries|line_spans|open_quote|appears_encrypted|Debug for App' \
             --cargo-arg=--lib -o out -- -- config:: crypt::
       - uses: actions/upload-artifact@v4
         if: always()
