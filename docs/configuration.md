@@ -72,13 +72,13 @@ if matches!(environment, Environment::Local | Environment::Staging) {
 
 You may encrypt an environment file and commit the encrypted copy to source control. Your secrets then travel with your code, and only someone with the key can read them.
 
-To encrypt your `.env` file, run the `env:encrypt` command. It writes `.env.encrypted` next to it:
+To encrypt your `.env` file, run the `env:encrypt` command. The command writes `.env.encrypted` next to `.env`:
 
 ```shell
 laravel env:encrypt
 ```
 
-The command generates a key and prints it once. Keep the key somewhere safe, such as your password manager or your deploy pipeline's secrets, because you need it to decrypt the file. To use your own key, pass it with `--key`. The command never prints a key you give it, so the key doesn't end up in your CI logs:
+The command generates a key and prints the key once. Keep the key in a safe place, such as your password manager or your deploy pipeline's secrets. You need the key to decrypt the file. To use your own key, pass it with `--key`. The command never prints a key you give it, so the key doesn't end up in your CI logs:
 
 ```shell
 laravel env:encrypt --key=base64:LUWqjOzkTFRsuSkLtGAkHrL43lMJTHWhGyhgHgdFzEg=
@@ -86,7 +86,7 @@ laravel env:encrypt --key=base64:LUWqjOzkTFRsuSkLtGAkHrL43lMJTHWhGyhgHgdFzEg=
 
 The key must fit the cipher, which is `AES-256-CBC` by default. You may choose another cipher with `--cipher`, such as `--cipher=aes-128-gcm`.
 
-To encrypt the file of another environment, pass its name with `--env`. For example, `--env=staging` encrypts `.env.staging` into `.env.staging.encrypted`. The command refuses to replace an encrypted file that already exists, unless you pass `--force`. Pass `--prune` to delete the original file once it's encrypted.
+To encrypt the file of another environment, pass its name with `--env`. For example, `--env=staging` encrypts `.env.staging` into `.env.staging.encrypted`. The command refuses to replace an encrypted file that already exists, unless you pass `--force`. Pass `--prune` to delete the original file after the encryption.
 
 <a name="readable-encrypted-files"></a>
 #### Readable encrypted files
@@ -97,6 +97,8 @@ By default, the whole file becomes one encrypted value, so any change rewrites t
 laravel env:encrypt --readable
 ```
 
+The command keeps each value exactly as you wrote it, with its quotes, comments, and line breaks. Before it encrypts anything, the command checks that your application can load the file. A file with a mistake, such as a quote that isn't closed, stops the command with the number of the line.
+
 When `.env.encrypted` already exists, the command updates it instead of refusing. Each variable whose value didn't change keeps its encrypted value, so your pull request's diff shows only the variables you changed. The update asks for the existing key, and refuses to run with any other key.
 
 > [!WARNING]
@@ -105,7 +107,7 @@ When `.env.encrypted` already exists, the command updates it instead of refusing
 <a name="decrypting-environment-files"></a>
 #### Decrypting environment files
 
-To decrypt the file, run the `env:decrypt` command with the key. It detects whether the file is readable:
+To decrypt the file, run the `env:decrypt` command with the key. The command detects whether the file is readable:
 
 ```shell
 laravel env:decrypt --key=base64:LUWqjOzkTFRsuSkLtGAkHrL43lMJTHWhGyhgHgdFzEg=

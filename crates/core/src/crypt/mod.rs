@@ -444,7 +444,7 @@ pub fn of_request(extensions: &http::Extensions) -> Result<Encrypter, KeyError> 
 /// with one payload per line. It doesn't check the key, the cipher, or the MAC.
 #[doc(hidden)]
 pub fn appears_encrypted(contents: &str) -> bool {
-    let Ok(json) = BASE64.decode(contents) else {
+    let Ok(json) = BASE64.decode(contents.trim()) else {
         return false;
     };
 

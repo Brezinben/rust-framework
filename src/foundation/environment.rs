@@ -46,6 +46,7 @@ fn environment_file(env: Option<&str>) -> Option<String> {
 
 fn is_plain_name(name: &str) -> bool {
     !name.is_empty()
+        && name != "."
         && !name.contains("..")
         && name
             .chars()
@@ -81,6 +82,15 @@ impl EnvEncrypt {
             return Ok(1);
         }
 
+        let contents = std::fs::read_to_string(&source).with_context(|| format!("failed to read `{name}`"))?;
+        // The readable format splits the file into its assignments, which only a valid file has.
+        if self.readable
+            && let Err(error) = dotenv::parse(&contents)
+        {
+            console.error(format!("`{name}`: {error}"));
+            return Ok(1);
+        }
+
         let key = match self.key {
             Some(key) => Some(key),
             None if update => Some(console.password("What is the encryption key?").default("").await?),
@@ -101,7 +111,6 @@ impl EnvEncrypt {
                 return Ok(1);
             }
         };
-        let contents = std::fs::read_to_string(&source).with_context(|| format!("failed to read `{name}`"))?;
         let previous = if update {
             Some(std::fs::read_to_string(&target).with_context(|| format!("failed to read `{encrypted_name}`"))?)
         } else {
@@ -122,14 +131,15 @@ impl EnvEncrypt {
             write_atomically(&target, encrypted.as_bytes(), 0o644)
                 .with_context(|| format!("failed to write `{encrypted_name}`"))?;
         }
-        if self.prune {
-            std::fs::remove_file(&source).with_context(|| format!("failed to delete `{name}`"))?;
-        }
-
         console.success(format!("Environment encrypted to `{encrypted_name}`."));
         // A key the caller gave is never echoed, so it can't leak into CI logs.
         if let Some(key) = generated {
             console.line(format!("Key: {key}"));
+        }
+
+        // The key is out before the prune, so a failed delete can't lose the only copy of the key.
+        if self.prune {
+            std::fs::remove_file(&source).with_context(|| format!("failed to delete `{name}`"))?;
         }
 
         Ok(0)
@@ -142,7 +152,7 @@ impl EnvEncrypt {
 /// diff shows only the variables that changed. When nothing changed, `previous` comes back as is.
 fn readable(contents: &str, encrypter: &Encrypter, previous: Option<&str>) -> Result<String, String> {
     let entries = previous
-        .map(|previous| previous_entries(previous, encrypter))
+        .map(|previous| readable_entries(previous, encrypter))
         .transpose()?;
     let unchanged = entries.as_ref().map(|entries| {
         entries.iter().fold(String::new(), |mut unchanged, entry| {
@@ -150,14 +160,14 @@ fn readable(contents: &str, encrypter: &Encrypter, previous: Option<&str>) -> Re
             unchanged
         })
     });
-    let mut reusable: HashMap<String, Vec<PreviousEntry>> = HashMap::new();
+    let mut reusable: HashMap<String, Vec<ReadableEntry>> = HashMap::new();
     for entry in entries.unwrap_or_default() {
         reusable.entry(entry.name.clone()).or_default().push(entry);
     }
 
     let mut encrypted = String::new();
-    for entry in dotenv::entries(contents) {
-        let Some((name, value)) = entry.split_once('=') else {
+    for (_, entry) in dotenv::entries(contents) {
+        let Some((name, value)) = assignment(entry) else {
             continue;
         };
         let candidates = reusable.get_mut(name);
@@ -180,7 +190,11 @@ fn readable(contents: &str, encrypter: &Encrypter, previous: Option<&str>) -> Re
     }
 }
 
-struct PreviousEntry {
+fn assignment(entry: &str) -> Option<(&str, &str)> {
+    entry.split_once('=').filter(|(name, _)| !name.is_empty())
+}
+
+struct ReadableEntry {
     name: String,
     value: String,
     payload: String,
@@ -188,26 +202,23 @@ struct PreviousEntry {
 
 /// The entries of a readable file, each decrypted, so a wrong key or a corrupted line fails
 /// before anything is written.
-fn previous_entries(previous: &str, encrypter: &Encrypter) -> Result<Vec<PreviousEntry>, String> {
-    if crypt::appears_encrypted(previous) {
+fn readable_entries(readable: &str, encrypter: &Encrypter) -> Result<Vec<ReadableEntry>, String> {
+    if crypt::appears_encrypted(readable) {
         return Err("the file isn't in the readable format; pass `--force` to replace it".to_owned());
     }
 
     let mut entries = Vec::new();
-    for (index, line) in lines(previous).enumerate() {
+    for (index, line) in lines(readable).enumerate() {
         let trimmed = line.trim_matches([' ', '\n', '\r', '\t', '\0', '\x0B']);
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
         let number = index + 1;
-        let (name, payload) = line
-            .split_once('=')
-            .filter(|(name, _)| !name.is_empty())
-            .ok_or_else(|| format!("line {number} isn't a `NAME=payload` entry"))?;
+        let (name, payload) = assignment(line).ok_or_else(|| format!("line {number} isn't a `NAME=payload` entry"))?;
         let value = encrypter
             .decrypt_string(payload)
             .map_err(|_| format!("line {number} can't be decrypted; check the key and the cipher"))?;
-        entries.push(PreviousEntry {
+        entries.push(ReadableEntry {
             name: name.to_owned(),
             value,
             payload: payload.to_owned(),
@@ -309,21 +320,6 @@ fn unserialized(serialized: &str) -> Option<&str> {
     (contents.len() == length.parse::<usize>().ok()?).then_some(contents)
 }
 
-/// The environment file a readable file holds, or `None` when any value fails to decrypt.
-fn decrypted_readable(encrypted: &str, encrypter: &Encrypter) -> Option<String> {
-    let mut contents = String::new();
-
-    for entry in dotenv::entries(encrypted) {
-        let Some((name, payload)) = entry.split_once('=') else {
-            continue;
-        };
-        let value = encrypter.decrypt_string(payload).ok()?;
-        let _ = writeln!(contents, "{name}={value}");
-    }
-
-    Some(contents)
-}
-
 /// Decrypt an environment file.
 #[derive(clap::Parser)]
 #[command(name = "env:decrypt")]
@@ -406,19 +402,29 @@ impl EnvDecrypt {
         };
         let encrypted =
             std::fs::read_to_string(&source).with_context(|| format!("failed to read `{encrypted_name}`"))?;
-        let decrypted = if crypt::appears_encrypted(&encrypted) {
-            encrypter
+        let contents = if crypt::appears_encrypted(&encrypted) {
+            let blob = encrypter
                 .decrypt_string(&encrypted)
                 .ok()
-                .and_then(|serialized| unserialized(&serialized).map(str::to_owned))
+                .and_then(|serialized| unserialized(&serialized).map(str::to_owned));
+            let Some(contents) = blob else {
+                console.error(format!(
+                    "`{encrypted_name}` can't be decrypted; check the key and the cipher"
+                ));
+                return Ok(1);
+            };
+            contents
         } else {
-            decrypted_readable(&encrypted, &encrypter)
-        };
-        let Some(contents) = decrypted else {
-            console.error(format!(
-                "`{encrypted_name}` can't be decrypted; check the key and the cipher"
-            ));
-            return Ok(1);
+            match readable_entries(&encrypted, &encrypter) {
+                Ok(entries) => entries.iter().fold(String::new(), |mut contents, entry| {
+                    let _ = writeln!(contents, "{}={}", entry.name, entry.value);
+                    contents
+                }),
+                Err(error) => {
+                    console.error(format!("`{encrypted_name}`: {error}"));
+                    return Ok(1);
+                }
+            }
         };
         write_atomically(&target, contents.as_bytes(), 0o600).with_context(|| format!("failed to write `{shown}`"))?;
 
