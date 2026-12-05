@@ -97,6 +97,8 @@ By default, the whole file becomes one encrypted value, so any change rewrites t
 laravel env:encrypt --readable
 ```
 
+The command keeps each value exactly as you wrote it, with its quotes, comments, and line breaks. Before it encrypts anything, the command checks that your application can load the file. A file with a mistake, such as a quote that isn't closed, stops the command with the number of the line.
+
 When `.env.encrypted` already exists, the command updates it instead of refusing. Each variable whose value didn't change keeps its encrypted value, so your pull request's diff shows only the variables you changed. The update asks for the existing key, and refuses to run with any other key.
 
 > [!WARNING]
@@ -105,7 +107,7 @@ When `.env.encrypted` already exists, the command updates it instead of refusing
 <a name="decrypting-environment-files"></a>
 #### Decrypting environment files
 
-To decrypt the file, run the `env:decrypt` command with the key. It detects whether the file is readable:
+To decrypt the file, run the `env:decrypt` command with the key. The command detects whether the file is readable:
 
 ```shell
 laravel env:decrypt --key=base64:LUWqjOzkTFRsuSkLtGAkHrL43lMJTHWhGyhgHgdFzEg=

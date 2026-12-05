@@ -319,21 +319,26 @@ async fn readable_encryption_writes_one_encrypted_value_per_variable() {
     "APP_TEST=x\nAPP_TEST_1=${APP_TEST}\nAPP_TEST_2=\"${APP_TEST}\"",
     &[("APP_TEST", "x"), ("APP_TEST_1", "${APP_TEST}"), ("APP_TEST_2", "\"${APP_TEST}\"")]
 )]
-#[case::lines_without_an_equals_sign(
-    "APP_TEST_1=valid\nAPP_TEST_2\nAPP_TEST_3=also_valid",
-    &[("APP_TEST_1", "valid"), ("APP_TEST_3", "also_valid")]
+#[case::single_quoted_multiline_values(
+    "KEY='-----BEGIN-----\nabc\n-----END-----'\nNEXT=1",
+    &[("KEY", "'-----BEGIN-----\nabc\n-----END-----'"), ("NEXT", "1")]
 )]
+#[case::multiline_values_after_spaces(
+    "KEY = \"a\n# kept\n\nb\"\nNEXT=1",
+    &[("KEY ", " \"a\n# kept\n\nb\""), ("NEXT", "1")]
+)]
+#[case::crlf_inside_a_multiline_value("KEY=\"a\r\nb\"\r\nNEXT=1", &[("KEY", "\"a\r\nb\""), ("NEXT", "1")])]
 #[case::quotes_and_accents(
-    "NAME_1=\"Máximus\"\nNAME_2=M'aximus\nNAME_3=\"M'aximus Decimus Meridius\"",
-    &[("NAME_1", "\"Máximus\""), ("NAME_2", "M'aximus"), ("NAME_3", "\"M'aximus Decimus Meridius\"")]
+    "NAME_1=\"Máximus\"\nNAME_3=\"M'aximus Decimus Meridius\"",
+    &[("NAME_1", "\"Máximus\""), ("NAME_3", "\"M'aximus Decimus Meridius\"")]
 )]
 #[case::equals_signs_in_values("DSN=mysql://u:p@h/db?a=b&c==d", &[("DSN", "mysql://u:p@h/db?a=b&c==d")])]
 #[case::hashes_and_shell_characters(
     "#!/usr/bin/env bash\nHASH=a # not a comment here\nPASSWORD='p#$%`id`$(whoami);|&<>'\nPERCENT=100%%PATH%",
     &[("HASH", "a # not a comment here"), ("PASSWORD", "'p#$%`id`$(whoami);|&<>'"), ("PERCENT", "100%%PATH%")]
 )]
-#[case::crlf_and_lone_cr("A=1\r\nB=2\rC=3", &[("A", "1"), ("B", "2"), ("C", "3")])]
-#[case::backslashes_and_unicode("WIN=C:\\path\\\\\nEMOJI=\"🦀 中文\"", &[("WIN", "C:\\path\\\\"), ("EMOJI", "\"🦀 中文\"")])]
+#[case::crlf_and_a_lone_cr_that_stays_in_its_value("A=1\r\nB=2\rC=3", &[("A", "1"), ("B", "2\rC=3")])]
+#[case::backslashes_and_unicode("WIN=\"C:\\\\path\"\nEMOJI=\"🦀 中文\"", &[("WIN", "\"C:\\\\path\""), ("EMOJI", "\"🦀 中文\"")])]
 #[tokio::test]
 async fn readable_encryption_keeps_each_value_exactly_as_written(#[case] env: &str, #[case] expected: &[(&str, &str)]) {
     let (_root, encrypted) = encrypt_readable(env).await;
@@ -343,6 +348,48 @@ async fn readable_encryption_keeps_each_value_exactly_as_written(#[case] env: &s
         .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
         .collect();
     assert_eq!(readable_entries(&encrypted), expected);
+}
+
+#[rstest]
+#[case::a_line_without_an_equals_sign(
+    "APP_NAME=SENTINEL_SECRET\nNOT_AN_ASSIGNMENT\nAPP_ENV=local\n",
+    "line 2 is invalid"
+)]
+#[case::an_empty_name("APP_NAME=x\n=SENTINEL_SECRET\n", "line 2 is invalid")]
+#[case::a_name_that_spans_lines("# comment\n\"APP\nNAME=SENTINEL_SECRET\"\n", "line 2 is invalid")]
+#[case::an_unclosed_quote("NAME=O'Reilly\nPASSWORD=SENTINEL_SECRET\n", "line 1 (`NAME`) is invalid")]
+#[case::an_unquoted_backslash("PATH=C:\\SENTINEL_SECRET\\\\\n", "line 1 (`PATH`) is invalid")]
+#[tokio::test]
+async fn readable_encryption_refuses_a_file_the_application_cant_load(#[case] env: &str, #[case] error: &str) {
+    let root = TempDir::with_files("env-encrypt-invalid", &[(".env", env)]);
+
+    let result = app(&root)
+        .command_args(["env:encrypt", "--readable", "--prune", "--key", KEY])
+        .await;
+
+    result
+        .assert_exit_code(1)
+        .assert_error_output_contains(&format!("`.env`: {error}"))
+        .assert_output_missing("SENTINEL_SECRET")
+        .assert_error_output_missing("SENTINEL_SECRET");
+    assert!(!root.join(".env.encrypted").exists());
+    assert_eq!(std::fs::read_to_string(root.join(".env")).unwrap(), env);
+}
+
+#[tokio::test]
+async fn readable_encryption_round_trips_multiline_values_however_theyre_quoted() {
+    let env = "SINGLE='a\nb'\nSPACED = \"c\n# kept\nd\"\nCRLF=\"e\r\nf\"\n";
+    let root = TempDir::with_files("env-readable-round-trip", &[(".env", env)]);
+    let app = app(&root);
+
+    app.command_args(["env:encrypt", "--readable", "--prune", "--key", KEY])
+        .await
+        .assert_successful();
+    app.command_args(["env:decrypt", "--key", KEY])
+        .await
+        .assert_successful();
+
+    assert_eq!(environment_file(&root), env);
 }
 
 fn encrypted_value(value: &str) -> String {
@@ -1004,9 +1051,39 @@ async fn decrypting_a_readable_file_with_a_tampered_line_writes_nothing() {
 
     result
         .assert_exit_code(1)
-        .assert_error_output_contains("`.env.encrypted` can't be decrypted; check the key and the cipher")
+        .assert_error_output_contains("`.env.encrypted`: line 2 can't be decrypted; check the key and the cipher")
         .assert_error_output_missing("SENTINEL_SECRET");
     assert!(!root.join(".env").exists());
+}
+
+#[rstest]
+#[case::a_merge_conflict_marker("<<<<<<< HEAD".to_owned())]
+#[case::an_empty_name(format!("={}", encrypted_value("x")))]
+#[tokio::test]
+async fn decrypting_refuses_a_readable_line_that_isnt_an_entry(#[case] line: String) {
+    let encrypted = format!(
+        "FIRST={}\n{line}\nLAST={}\n",
+        encrypted_value("SENTINEL_SECRET"),
+        encrypted_value("x")
+    );
+
+    let (root, result) = decrypt(&encrypted).await;
+
+    result
+        .assert_exit_code(1)
+        .assert_error_output_contains("`.env.encrypted`: line 2 isn't a `NAME=payload` entry")
+        .assert_error_output_missing("SENTINEL_SECRET");
+    assert!(!root.join(".env").exists());
+}
+
+#[tokio::test]
+async fn decrypting_reads_a_readable_file_line_by_line() {
+    let encrypted = format!("\"QUOTED={}\nNEXT={}\n", encrypted_value("a"), encrypted_value("b"));
+
+    let (root, result) = decrypt(&encrypted).await;
+
+    result.assert_successful();
+    assert_eq!(environment_file(&root), "\"QUOTED=a\nNEXT=b\n");
 }
 
 #[tokio::test]
@@ -1175,7 +1252,9 @@ async fn blob_encryption_round_trips_byte_for_byte(
 async fn readable_encryption_round_trips_every_entry(
     #[values("aes-128-cbc", "aes-256-cbc", "aes-128-gcm", "aes-256-gcm")] cipher: &str,
 ) {
-    let root = TempDir::with_files("env-round-trip-readable", &[(".env", HOSTILE_ENV)]);
+    // A lone `\r` after a closing quote makes the file invalid, so this one keeps it inside a value.
+    let env = format!("{}LONE_CR=a\rb\n", HOSTILE_ENV.replace("'\rDSN", "'\r\nDSN"));
+    let root = TempDir::with_files("env-round-trip-readable", &[(".env", &env)]);
     let app = app(&root);
 
     let encrypted = app
@@ -1194,11 +1273,11 @@ async fn readable_encryption_round_trips_every_entry(
         .await
         .assert_successful();
 
-    // The first line starts with a byte order mark, so it isn't a comment, and it has no `=`.
     assert_eq!(
         environment_file(&root),
         "APP_NAME=\"🦀 Laravel\"\nPASSWORD='p#$%`id`$(whoami);|&<>'\nDSN=mysql://u:p@h/db?a=b&c==d\n\
-         PRIVATE_KEY=\"-----BEGIN-----\nabc\\\"def\n-----END-----\"\nREF=${APP_NAME}\nEMPTY=\nDUP=1\nDUP=2\n"
+         PRIVATE_KEY=\"-----BEGIN-----\nabc\\\"def\n-----END-----\"\nREF=${APP_NAME}\nEMPTY=\nDUP=1\nDUP=2\n\
+         LONE_CR=a\rb\n"
     );
 }
 
