@@ -1,0 +1,47 @@
+name: Oracle
+
+on:
+  workflow_dispatch:
+    inputs:
+      random:
+        description: Random environment files to compare
+        default: "500"
+
+permissions:
+  contents: read
+
+jobs:
+  oracle:
+    name: Compatibility and benchmarks
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .github/oracle/app
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          tools: composer
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: hyperfine
+      - name: Build the release binary
+        run: cargo build --release --manifest-path .github/oracle/app/Cargo.toml
+      - name: Create a Laravel application
+        run: |
+          composer create-project laravel/laravel "$RUNNER_TEMP/php-app" --no-interaction --prefer-dist --quiet
+          cp "$RUNNER_TEMP/php-app/.env" "$RUNNER_TEMP/php-app/.env.boot"
+          php "$RUNNER_TEMP/php-app/artisan" --version
+      - name: Compare both implementations
+        run: bash .github/oracle/oracle.sh "$RUNNER_TEMP/php-app" .github/oracle/app/target/release/oracle-app "${{ inputs.random }}" out/oracle
+      - name: Benchmark
+        if: always()
+        run: bash .github/oracle/bench.sh "$RUNNER_TEMP/php-app" .github/oracle/app/target/release/oracle-app out/bench | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oracle
+          path: out

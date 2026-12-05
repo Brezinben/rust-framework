@@ -1,0 +1,10 @@
+[package]
+name = "oracle-app"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+laravel = { package = "laravel-rust", path = "../../.." }
+
+[workspace]
