@@ -1,6 +1,8 @@
 name: Oracle
 
 on:
+  push:
+    branches: [env-encrypt-oracle]
   workflow_dispatch:
     inputs:
       random:
@@ -36,7 +38,7 @@ jobs:
           cp "$RUNNER_TEMP/php-app/.env" "$RUNNER_TEMP/php-app/.env.boot"
           php "$RUNNER_TEMP/php-app/artisan" --version
       - name: Compare both implementations
-        run: bash .github/oracle/oracle.sh "$RUNNER_TEMP/php-app" .github/oracle/app/target/release/oracle-app "${{ inputs.random }}" out/oracle
+        run: bash .github/oracle/oracle.sh "$RUNNER_TEMP/php-app" .github/oracle/app/target/release/oracle-app "${{ inputs.random || '500' }}" out/oracle
       - name: Benchmark
         if: always()
         run: bash .github/oracle/bench.sh "$RUNNER_TEMP/php-app" .github/oracle/app/target/release/oracle-app out/bench | tee -a "$GITHUB_STEP_SUMMARY"
