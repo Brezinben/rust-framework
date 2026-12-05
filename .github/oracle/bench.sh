@@ -18,7 +18,7 @@ cp "$php_app/.env.large" "$rust_app/.env.large"
 bench() {
     local name=$1
     shift
-    hyperfine --warmup 3 --runs "$runs" --export-markdown "$out/$name.md" --export-json "$out/$name.json" \
+    hyperfine --shell=default --warmup 3 --runs "$runs" --export-markdown "$out/$name.md" --export-json "$out/$name.json" \
         -n php "cd $php_app && php artisan $* --no-interaction" \
         -n rust "cd $rust_app && $rust_bin $* --no-interaction"
 }
