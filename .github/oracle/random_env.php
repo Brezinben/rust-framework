@@ -1,38 +1,50 @@
 <?php
 
 // Usage: php random_env.php <seed> <path>. Writes one random environment file.
+// Even seeds write a file that the Rust application can load: quoted values, no stray quote, no
+// backslash, no lone CR, and every line an assignment. Odd seeds write anything.
 mt_srand((int) $argv[1]);
+$clean = (int) $argv[1] % 2 === 0;
 
-$pieces = [
-    'plain', '', ' ', '#', '#!', '%', '%s', '$', '${A}', '$(id)', '`id`', ';', '|', '&', '<', '>',
-    '\\', '\\\\', '\\"', '"', "'", '=', '==', "\t", "\0", "\r", 'é', '日本', "\u{00A0}", "\u{FEFF}",
-    'base64:'.base64_encode(random_bytes(12)), 'eyJpdiI6', 'null', 'true', '0',
+$safe = [
+    'plain', ' ', '#', '#!', '%', '%s', '`id`', ';', '|', '&', '<', '>', '=', '==', "\t", 'é', '日本',
+    "\u{00A0}", 'base64:'.base64_encode(random_bytes(12)), 'eyJpdiI6', 'null', 'true', '0',
 ];
+$pieces = $clean ? $safe : array_merge($safe, [
+    '', '$', '${A}', '$(id)', '\\', '\\\\', '\\"', '"', "'", "\0", "\r", "\u{FEFF}",
+]);
 
 $name = fn () => ['APP_', 'DB_', 'A', 'X_Y', 'export A', 'K'][mt_rand(0, 5)].mt_rand(0, 9);
-$value = function () use ($pieces) {
-    $value = '';
+$text = function () use ($pieces) {
+    $text = '';
     for ($i = mt_rand(0, 6); $i > 0; $i--) {
-        $value .= $pieces[mt_rand(0, count($pieces) - 1)];
+        $text .= $pieces[mt_rand(0, count($pieces) - 1)];
     }
 
-    return match (mt_rand(0, 4)) {
-        0 => '"'.$value.'"',
-        1 => "'".$value."'",
-        2 => '"'.$value."\n".$value.'"',
-        default => $value,
+    return $text;
+};
+$value = function () use ($text, $clean) {
+    $first = $text();
+    $second = $text();
+
+    return match (mt_rand(0, $clean ? 3 : 4)) {
+        0 => '"'.$first.'"',
+        1 => "'".$first."'",
+        2 => '"'.$first."\n".$second.'"',
+        3 => "'".$first."\n\n# not a comment\n".$second."'",
+        default => $first,
     };
 };
 
-$eols = ["\n", "\r\n", "\r"];
-$eol = $eols[mt_rand(0, 2)];
+$eols = $clean ? ["\n", "\r\n"] : ["\n", "\r\n", "\r"];
+$eol = $eols[mt_rand(0, count($eols) - 1)];
 $lines = mt_rand(0, 1) ? ["\u{FEFF}"] : [];
 
 for ($i = mt_rand(0, 30); $i > 0; $i--) {
     $lines[] = match (mt_rand(0, 9)) {
-        0 => '# '.$value(),
+        0 => '# '.$text(),
         1 => '',
-        2 => 'NO_EQUALS_'.mt_rand(0, 9),
+        2 => $clean ? $name().'=' : 'NO_EQUALS_'.mt_rand(0, 9),
         default => $name().(mt_rand(0, 3) ? '=' : ' = ').$value().(mt_rand(0, 5) ? '' : ' # trailing'),
     };
 }

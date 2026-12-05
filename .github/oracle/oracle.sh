@@ -54,6 +54,7 @@ check() {
 
     cp "$source" "$rust_app/.env.oracle"
     if ! rust_cmd "${encrypt[@]}"; then
+        [[ $label == valid* || $label =~ ^random\ [0-9]*[02468]\  ]] && { fail "rust refuses a file the application can load"; return; }
         refused=$((refused + 1))
         keep "refused-$refused" "only rust refuses this source"
         return
@@ -84,6 +85,7 @@ check() {
 for cipher in aes-128-cbc aes-256-cbc aes-128-gcm aes-256-gcm; do
     for format in blob readable; do
         check "$oracle/fixture.env" "$cipher" "$format" "fixture $cipher $format"
+        check "$oracle/valid.env" "$cipher" "$format" "valid $cipher $format"
     done
 done
 
