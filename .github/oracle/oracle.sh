@@ -25,6 +25,10 @@ fail() {
     echo "$1" > "$dir/reason.txt"
     cp "$php_app/.env.oracle.encrypted" "$dir/rust.encrypted" 2>/dev/null
     cp "$rust_app/.env.oracle.encrypted" "$dir/php.encrypted" 2>/dev/null
+    cp "$out/expected" "$dir/expected.env" 2>/dev/null
+    cp "$rust_app/.env.oracle" "$dir/rust-decrypted.env" 2>/dev/null
+    cp "$php_app/.env.oracle" "$dir/php-decrypted.env" 2>/dev/null
+    echo "$cipher $k" > "$dir/key.txt"
     echo "FAIL $label: $1"
 }
 
@@ -74,7 +78,9 @@ for cipher in aes-128-cbc aes-256-cbc aes-128-gcm aes-256-gcm; do
 done
 
 ciphers=(aes-128-cbc aes-256-cbc aes-128-gcm aes-256-gcm)
-for seed in $(seq 1 "$random"); do
+# A comma-separated list replays those seeds only.
+seeds=$(if [[ $random == *,* ]]; then tr , ' ' <<< "$random"; else seq 1 "$random"; fi)
+for seed in $seeds; do
     php "$oracle/random_env.php" "$seed" "$out/random.env"
     check "$out/random.env" "${ciphers[seed % 4]}" readable "random $seed readable"
     check "$out/random.env" "${ciphers[(seed + 1) % 4]}" blob "random $seed blob"
