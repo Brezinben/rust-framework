@@ -167,7 +167,7 @@ fn readable(contents: &str, encrypter: &Encrypter, previous: Option<&str>) -> Re
 
     let mut encrypted = String::new();
     for (_, entry) in dotenv::entries(contents) {
-        let Some((name, value)) = assignment(entry) else {
+        let Some((name, value)) = entry.split_once('=') else {
             continue;
         };
         let candidates = reusable.get_mut(name);
@@ -190,10 +190,6 @@ fn readable(contents: &str, encrypter: &Encrypter, previous: Option<&str>) -> Re
     }
 }
 
-fn assignment(entry: &str) -> Option<(&str, &str)> {
-    entry.split_once('=').filter(|(name, _)| !name.is_empty())
-}
-
 struct ReadableEntry {
     name: String,
     value: String,
@@ -214,7 +210,9 @@ fn readable_entries(readable: &str, encrypter: &Encrypter) -> Result<Vec<Readabl
             continue;
         }
         let number = index + 1;
-        let (name, payload) = assignment(line).ok_or_else(|| format!("line {number} isn't a `NAME=payload` entry"))?;
+        let (name, payload) = line
+            .split_once('=')
+            .ok_or_else(|| format!("line {number} isn't a `NAME=payload` entry"))?;
         let value = encrypter
             .decrypt_string(payload)
             .map_err(|_| format!("line {number} can't be decrypted; check the key and the cipher"))?;
