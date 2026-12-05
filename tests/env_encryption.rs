@@ -984,6 +984,17 @@ async fn decrypting_a_blob_restores_the_file_byte_for_byte(#[case] contents: &st
     assert_eq!(environment_file(&root), contents);
 }
 
+#[rstest]
+#[case::newline("\n")]
+#[case::crlf("\r\n")]
+#[tokio::test]
+async fn decrypting_a_blob_that_an_editor_ended_with_a_newline(#[case] ending: &str) {
+    let (root, result) = decrypt(&format!("{}{ending}", blob("APP_NAME=Laravel\n"))).await;
+
+    result.assert_successful();
+    assert_eq!(environment_file(&root), "APP_NAME=Laravel\n");
+}
+
 #[tokio::test]
 async fn decrypting_a_readable_file_with_a_tampered_line_writes_nothing() {
     let tampered = encrypted_value("x").replacen('e', "f", 1);
@@ -1046,6 +1057,7 @@ async fn decrypting_writes_where_the_options_say(#[case] options: &[&str], #[cas
 #[case::nested("nested/.env", "`--filename` must be a plain file name, such as `.env.local`")]
 #[case::absolute("/tmp/.env", "`--filename` must be a plain file name, such as `.env.local`")]
 #[case::dots("..", "`--filename` must be a plain file name, such as `.env.local`")]
+#[case::current_directory(".", "`--filename` must be a plain file name, such as `.env.local`")]
 #[case::terminal_escape("\u{1b}[2J.env", "`--filename` must be a plain file name, such as `.env.local`")]
 #[case::empty("", "`--filename` must be a plain file name, such as `.env.local`")]
 #[tokio::test]
@@ -1066,12 +1078,15 @@ async fn decrypting_accepts_only_a_plain_file_name(#[case] filename: &str, #[cas
     assert_eq!(files(&root), before);
 }
 
+#[rstest]
+#[case::parent_directory("../production")]
+#[case::only_a_dot(".")]
 #[tokio::test]
-async fn decrypting_accepts_only_a_plain_environment_name() {
+async fn decrypting_accepts_only_a_plain_environment_name(#[case] env: &str) {
     let root = TempDir::with_files("env-decrypt-env-name", &[(".env.encrypted", &blob("APP_NAME=Laravel"))]);
 
     let result = app(&root)
-        .command_args(["env:decrypt", "--env", "../production", "--key", KEY])
+        .command_args(["env:decrypt", "--env", env, "--key", KEY])
         .await;
 
     result

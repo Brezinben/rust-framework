@@ -39,9 +39,9 @@ fn invalid_line(contents: &str, text: &str) -> String {
 
 /// Splits a `.env` file's contents into its raw entries, in order, without parsing their values.
 ///
-/// An entry is one line, or several when a double-quoted value spans lines. Comments and blank
-/// lines are skipped. Values stay as written: quotes, `#`, and `${...}` are kept, so `env:encrypt`
-/// stores each entry exactly as the file holds it.
+/// An entry is one line, or several when a double-quoted value spans lines. `entries` skips
+/// comments and blank lines. `entries` keeps values as written, with their quotes, `#`, and
+/// `${...}`, so `env:encrypt` stores each entry exactly as the file holds it.
 pub fn entries(contents: &str) -> Vec<String> {
     let mut entries = Vec::new();
     let mut multiline: Vec<&str> = Vec::new();

@@ -46,6 +46,7 @@ fn environment_file(env: Option<&str>) -> Option<String> {
 
 fn is_plain_name(name: &str) -> bool {
     !name.is_empty()
+        && name != "."
         && !name.contains("..")
         && name
             .chars()
@@ -122,14 +123,15 @@ impl EnvEncrypt {
             write_atomically(&target, encrypted.as_bytes(), 0o644)
                 .with_context(|| format!("failed to write `{encrypted_name}`"))?;
         }
-        if self.prune {
-            std::fs::remove_file(&source).with_context(|| format!("failed to delete `{name}`"))?;
-        }
-
         console.success(format!("Environment encrypted to `{encrypted_name}`."));
         // A key the caller gave is never echoed, so it can't leak into CI logs.
         if let Some(key) = generated {
             console.line(format!("Key: {key}"));
+        }
+
+        // The key is out before the prune, so a failed delete can't lose the only copy of the key.
+        if self.prune {
+            std::fs::remove_file(&source).with_context(|| format!("failed to delete `{name}`"))?;
         }
 
         Ok(0)
