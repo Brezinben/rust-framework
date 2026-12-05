@@ -585,7 +585,6 @@ fn invalid_baseline(kind: &str) -> String {
                 .unwrap()
         ),
         "malformed" => "<<<<<<< HEAD".to_owned(),
-        "empty_name" => format!("={}", encrypted_value("1")),
         "corrupt_deleted_entry" => "REMOVED=invalid".to_owned(),
         _ => unreachable!(),
     }
@@ -596,7 +595,6 @@ fn invalid_baseline(kind: &str) -> String {
 #[case::wrong_key("wrong_key", "line 1 can't be decrypted; check the key and the cipher")]
 #[case::wrong_cipher("wrong_cipher", "line 1 can't be decrypted; check the key and the cipher")]
 #[case::malformed("malformed", "line 1 isn't a `NAME=payload` entry")]
-#[case::empty_name("empty_name", "line 1 isn't a `NAME=payload` entry")]
 #[case::corrupt_deleted_entry("corrupt_deleted_entry", "line 1 can't be decrypted; check the key and the cipher")]
 #[tokio::test]
 async fn updating_rejects_an_invalid_readable_file_without_writing_or_pruning(#[case] kind: &str, #[case] error: &str) {
@@ -624,7 +622,6 @@ async fn updating_rejects_an_invalid_readable_file_without_writing_or_pruning(#[
 #[case::wrong_key("wrong_key")]
 #[case::wrong_cipher("wrong_cipher")]
 #[case::malformed("malformed")]
-#[case::empty_name("empty_name")]
 #[case::corrupt_deleted_entry("corrupt_deleted_entry")]
 #[tokio::test]
 async fn forcing_replaces_an_invalid_readable_file(#[case] kind: &str) {
@@ -1058,7 +1055,7 @@ async fn decrypting_a_readable_file_with_a_tampered_line_writes_nothing() {
 
 #[rstest]
 #[case::a_merge_conflict_marker("<<<<<<< HEAD".to_owned())]
-#[case::an_empty_name(format!("={}", encrypted_value("x")))]
+#[case::a_truncated_line("TRUNCATED".to_owned())]
 #[tokio::test]
 async fn decrypting_refuses_a_readable_line_that_isnt_an_entry(#[case] line: String) {
     let encrypted = format!(
@@ -1076,14 +1073,33 @@ async fn decrypting_refuses_a_readable_line_that_isnt_an_entry(#[case] line: Str
     assert!(!root.join(".env").exists());
 }
 
+// Other tools write an entry with an empty name for a value line that starts with `=`.
 #[tokio::test]
 async fn decrypting_reads_a_readable_file_line_by_line() {
-    let encrypted = format!("\"QUOTED={}\nNEXT={}\n", encrypted_value("a"), encrypted_value("b"));
+    let encrypted = format!(
+        "\"QUOTED={}\n={}\nNEXT={}\n",
+        encrypted_value("a"),
+        encrypted_value("=b"),
+        encrypted_value("c")
+    );
 
     let (root, result) = decrypt(&encrypted).await;
 
     result.assert_successful();
-    assert_eq!(environment_file(&root), "\"QUOTED=a\nNEXT=b\n");
+    assert_eq!(environment_file(&root), "\"QUOTED=a\n==b\nNEXT=c\n");
+}
+
+#[tokio::test]
+async fn updating_keeps_working_when_the_readable_file_holds_an_empty_name() {
+    let baseline = format!("={}\nDB_PASSWORD={}\n", encrypted_value("=b"), encrypted_value("1"));
+
+    let (root, result) = update_readable("DB_PASSWORD=1\n", &baseline).await;
+
+    result.assert_successful();
+    assert_eq!(
+        readable_entries(&encrypted_file(&root)),
+        [("DB_PASSWORD".to_owned(), "1".to_owned())]
+    );
 }
 
 #[tokio::test]
