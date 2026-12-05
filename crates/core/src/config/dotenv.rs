@@ -81,7 +81,7 @@ fn starts_multiline(line: &str) -> bool {
         return false;
     };
 
-    !line.find('#').is_some_and(|hash| hash < quote) && unescaped_quotes(line) <= 1
+    !line[..quote].contains('#') && unescaped_quotes(line) <= 1
 }
 
 fn unescaped_quotes(line: &str) -> usize {
